@@ -101,7 +101,7 @@ main{padding-block:26px 64px}
 .lichead h2{font-size:clamp(32px,5vw,44px);text-transform:uppercase;font-weight:800}
 .lead{color:var(--muted);max-width:64ch;margin:0 0 22px}
 .study{display:grid;grid-template-columns:200px minmax(0,1fr);gap:32px}
-@media (max-width:760px){.study{grid-template-columns:1fr}.toc{display:none}}
+@media (max-width:760px){.study{grid-template-columns:minmax(0,1fr)}.study .toc{display:none}}
 .toc{position:sticky;top:calc(env(safe-area-inset-top,0px) + 16px);align-self:start;display:flex;flex-direction:column;gap:2px;font-size:14px}
 .toc a{color:var(--muted);text-decoration:none;padding:5px 0 5px 10px;border-left:2px solid var(--line)}
 .toc a:hover{color:var(--ink);border-left-color:var(--brass)}
@@ -235,18 +235,21 @@ const store = {
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const shuffle = a => {a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-const norm = n => String(n).toLowerCase().replace(/[^a-z]/g,"");
+// José and Jose are the same name; names in other alphabets keep their letters
+const norm = n => String(n).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^\p{L}]/gu,"");
+const oldNorm = n => String(n).toLowerCase().replace(/[^a-z]/g,"");   // before 12/15/2026: accented letters were dropped; kept so older codes still check out
 const today = () => {const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 const prettyDate = iso => {const [y,m,d]=iso.split("-").map(Number);return new Date(y,m-1,d).toLocaleDateString(undefined,{month:"long",day:"numeric",year:"numeric"})};
 function fnv(str,seed){let h=seed>>>0;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619)>>>0}return h>>>0}
 const B32="0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 function b32(n){let s="";for(let i=0;i<4;i++){s=B32[n%32]+s;n=Math.floor(n/32)}return s}
-function makeCode(name,licId,date){const s=norm(name)+"|"+licId+"|"+date+"|"+SALT;return b32(fnv(s,2166136261))+"-"+b32(fnv(s,0x9747b28c))}
+function makeCode(name,licId,date,key){const s=(key||norm)(name)+"|"+licId+"|"+date+"|"+SALT;return b32(fnv(s,2166136261))+"-"+b32(fnv(s,0x9747b28c))}
 const lic = id => LICENSES.find(l=>l.id===id);
 const qCount = l => Math.min(l.draw||DRAW,l.bank.length);
 
 function student(){return {name:$("#studentName").value.trim(),block:$("#studentBlock").value}}
-function myPasses(){const k=norm(student().name);return k?(store.get("rbl_passes",{})[k]||{}):{}}
+let sessionPasses={};   // licenses earned since the page opened, in case this browser can't save
+function myPasses(){const n=student().name,k=norm(n),all=store.get("rbl_passes",{});return k?Object.assign({},oldNorm(n)?all[oldNorm(n)]:null,all[k],sessionPasses[k]):{}}
 
 /* ============================================================
    VIEWS
@@ -431,7 +434,7 @@ function bind(){
       const s=student();
       if(!s.name||s.name.split(/\s+/).length<2||!s.block){$("#nameWarn").hidden=false;$("#studentName").focus();return}
       const l=lic(current.id);
-      go({view:"test",id:l.id,test:buildTest(l)});
+      go({view:"test",id:l.id,test:buildTest(l),who:s});
     };
   }
 
@@ -447,10 +450,12 @@ function bind(){
     const pct=Math.round(r.correct/r.total*100);
     r.pass=r.critOk&&pct>=PASS_PCT;
     if(r.pass){
-      const s=student(), date=today();
+      const s=current.who, date=today();   // the student who started the test, even if the name box was changed since
+      $("#studentName").value=s.name;$("#studentBlock").value=s.block;store.set("rbl_student",s);
       const all=store.get("rbl_passes",{}), k=norm(s.name);
       all[k]=all[k]||{};
       all[k][current.id]={name:s.name,block:s.block,date,score:pct,code:makeCode(s.name,current.id,date)};
+      (sessionPasses[k]=sessionPasses[k]||{})[current.id]=all[k][current.id];
       store.set("rbl_passes",all);
       go({view:"cert",id:current.id});
     } else go({view:"result",id:current.id,result:r});
@@ -461,7 +466,7 @@ function bind(){
     const name=$("#vName").value, id=$("#vLic").value, date=$("#vDate").value, code=$("#vCode").value.toUpperCase().replace(/[^0-9A-Z]/g,"");
     const out=$("#verdict");
     if(!name||!date||!code){out.className="verdict bad";out.textContent="Fill in the name, date, and code.";return}
-    const ok=makeCode(name,id,date).replace("-","")===code;
+    const ok=[norm,oldNorm].some(key=>key(name)&&makeCode(name,id,date,key).replace("-","")===code);
     out.className="verdict "+(ok?"ok":"bad");
     out.textContent=ok?"Valid. This code matches "+name.trim()+" for "+lic(id).name+" on "+prettyDate(date)+".":"No match. Check the spelling of the name and the date, or have the student retake the test in front of you.";
   }}

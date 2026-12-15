@@ -32,3 +32,11 @@ project; students take it on school iPads/Chromebooks. Static site on GitHub Pag
 - Student-facing words: plain, encouraging, ages 11–14; "Mr. Graham".
 - No student data leaves the device; no logins.
 - Deploy = push to main (Pages rebuilds in about a minute).
+
+## Tests
+`python3 tests/smoke.py` (Playwright): question banks (one right answer, every critical question on the test), pass/fail rules, certificates for
+accented and non-Latin names, the Director check, saving turned off, phone width. It never prints answers.
+
+## Names and codes (12/15/2026)
+`norm()` strips accents and keeps every alphabet; `oldNorm()` is the earlier rule, still accepted by the Director check so codes
+already issued stay valid. The name is taken when the test starts (`current.who`).
